@@ -149,7 +149,9 @@ func (c *Client) establish(ctx context.Context, resumeToken string) error {
 		c.setStatus(StatusError)
 		return fmt.Errorf("create peer connection: %w", err)
 	}
+	c.mu.Lock()
 	c.pc = pc
+	c.mu.Unlock()
 
 	// Reuse the outbound track across a redial. It is a public field callers
 	// write RTP to, so replacing it would leave their writer aimed at a track
@@ -339,10 +341,10 @@ func (c *Client) Disconnect() {
 	c.lastToken = ""
 	c.etag = ""
 	c.mu.Unlock()
-	if c.pc != nil {
+	if pc := c.currentPC(); pc != nil {
 		done := make(chan struct{})
 		go func() {
-			c.pc.Close()
+			pc.Close()
 			close(done)
 		}()
 		select {
@@ -350,7 +352,9 @@ func (c *Client) Disconnect() {
 		case <-time.After(3 * time.Second):
 			log.Println("pc.Close() timed out")
 		}
+		c.mu.Lock()
 		c.pc = nil
+		c.mu.Unlock()
 	}
 	c.setStatus(StatusIdle)
 }
